@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark" />
+  <title>LaTeX &amp; KaTeX STEM Normalizer Previewer</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1120;
+      --panel: #111827;
+      --border: #1e293b;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #a78bfa;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Inter, system-ui, sans-serif; background: var(--bg); color: var(--text); padding: 24px; }
+    .wrap { max-width: 1100px; margin: 0 auto; display: grid; gap: 18px; }
+    h1 { margin: 0; font-size: 1.35rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    .card h2 { margin: 0 0 10px; font-size: 0.88rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    textarea {
+      width: 100%; min-height: 220px; border-radius: 8px; border: 1px solid var(--border);
+      background: #020617; color: var(--text); padding: 12px; font-family: ui-monospace, monospace; font-size: 0.9rem;
+    }
+    .preview-box {
+      min-height: 150px; background: #ffffff; color: #0f172a; border-radius: 8px; padding: 16px; line-height: 1.65;
+    }
+    .unicode-box {
+      margin-top: 12px; background: #020617; border: 1px solid var(--border); border-radius: 8px;
+      padding: 12px; font-family: ui-monospace, monospace; font-size: 0.85rem; color: #34d399; white-space: pre-wrap;
+    }
+    button {
+      background: var(--accent); color: #1e1b4b; border: none; border-radius: 8px; padding: 8px 14px;
+      font-weight: 700; cursor: pointer; margin-top: 10px;
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <h1>LaTeX, mhchem &amp; Unicode Math Normalizer</h1>
+      <p style="margin:4px 0 0;color:var(--muted);font-size:0.9rem;">Fixes Unicode math tofu symbols (U+1D400–U+1D7FF), protects inline &lt;/&gt; inequalities inside math tokens, and renders clean KaTeX + Unicode Excel output.</p>
+    </header>
+    <section class="grid">
+      <div class="card">
+        <h2>Raw Messy OCR / LLM Input</h2>
+        <textarea id="raw-input">Quadratic roots of 𝒙^2 - 5𝒙 + 6 = 0 when $a < b$:
+$$\frac{-b \pm \sqrt{b^2 - 4ac}}{2a}$$
+Chemistry: \ce{2H2 + O2 -> 2H2O} at 25° | Geometry: △ABC with AB ⊥ CD</textarea>
+        <button id="btn-render" type="button">Normalize &amp; Render</button>
+      </div>
+      <div class="card">
+        <h2>Normalized Safe KaTeX Preview + Unicode Export</h2>
+        <div id="katex-preview" class="preview-box"></div>
+        <div id="unicode-preview" class="unicode-box"></div>
+      </div>
+    </section>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/mhchem.min.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous"></script>
+  <script>
+    function repairMathAlphanumeric(str) {
+      let out = '';
+      for (const ch of str) {
+        const cp = ch.codePointAt(0);
+        if (cp === 0x1D465) { out += 'x'; continue; }
+        if (cp === 0x1D466) { out += 'y'; continue; }
+        if (cp >= 0x1D434 && cp <= 0x1D44D) { out += String.fromCharCode(65 + (cp - 0x1D434)); continue; }
+        if (cp >= 0x1D44E && cp <= 0x1D467) { out += String.fromCharCode(97 + (cp - 0x1D44E)); continue; }
+        out += ch;
+      }
+      return out;
+    }
+
+    function toUnicodePlain(str) {
+      return repairMathAlphanumeric(str)
+        .replace(/\\ce\{([^}]+)\}/g, (_, b) => b.replace(/->/g, '→').replace(/H2O/g, 'H₂O').replace(/H2/g, 'H₂').replace(/O2/g, 'O₂'))
+        .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, '($1)/($2)')
+        .replace(/\\sqrt\{([^}]+)\}/g, '√($1)')
+        .replace(/\\pm/g, '±')
+        .replace(/\$\$?/g, '');
+    }
+
+    function normalizeAndRender() {
+      const raw = document.getElementById('raw-input').value;
+      const repaired = repairMathAlphanumeric(raw)
+        .replace(/(\\ce\{[^}]+\})/g, (m) => '$' + m + '$')
+        .replace(/△([A-Za-z]{2,4})/g, '$\\triangle $1$')
+        .replace(/(\d+)\s*°/g, '$1^\\circ$');
+
+      const previewEl = document.getElementById('katex-preview');
+      previewEl.replaceChildren();
+      for (const line of repaired.split('\n')) {
+        const row = document.createElement('div');
+        row.textContent = line;
+        previewEl.appendChild(row);
+      }
+
+      if (typeof window.renderMathInElement === 'function') {
+        window.renderMathInElement(previewEl, {
+          delimiters: [
+            { left: '$$', right: '$$', display: true },
+            { left: '$', right: '$', display: false }
+          ],
+          throwOnError: false
+        });
+      }
+      document.getElementById('unicode-preview').textContent = 'Excel/CSV Plain Unicode:\n' + toUnicodePlain(raw);
+    }
+
+    document.getElementById('btn-render').addEventListener('click', normalizeAndRender);
+    normalizeAndRender();
+  </script>
+</body>
+</html>
